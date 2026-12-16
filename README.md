@@ -2,7 +2,7 @@
 
 A 3D take on the classic *Inglenook Sidings* shunting puzzle, in a single self-contained HTML file. Drive a little tank engine, couple and uncouple wagons, and set the points to make up a train in the right order in as few moves as possible.
 
-**Play:** https://brainwagon.github.io/inglenook-claude/
+**Play:** https://mvandewettering.com/inglenook-claude/
 
 Every model, texture and sound is generated in code; the page loads only three.js and Google Fonts from a CDN. A built-in solver maps all 356,160 yard layouts to set par, grade difficulty and give hints.
 
