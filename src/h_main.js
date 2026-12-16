@@ -622,9 +622,13 @@ const AP = {
     const abs = abstractState();
     if (!abs) { this.stop(); toast('Autopilot lost track of the yard', 'warn'); return; }
     const st = canonical(abs, GAME.puzzle.target);
-    this.tasks.push({ t: 'thinking' });
+    const thinking = { t: 'thinking', ready: false };
+    this.tasks.push(thinking);
     solverCall({ type: 'best', st }).then(mv => {
       if (!this.active) return;
+      // The 'thinking' step may already be current (a frame ran before the solver replied):
+      // release it, or the driver waits on it forever.
+      thinking.ready = true;
       this.tasks = [];
       if (!mv) { this.stop(); return; }
       const final = mv.cost === 1;
@@ -650,7 +654,7 @@ const AP = {
     const c = this.cur; if (!c) return 0;
     const done = () => { this.cur = null; };
     switch (c.t) {
-      case 'thinking': return 0;
+      case 'thinking': if (c.ready) done(); return 0;
       case 'wait': c.time -= dt; if (c.time <= 0) done(); return 0;
       case 'point':
         if (Math.abs(SIM.speed) > 0.01) return 0;
@@ -1140,9 +1144,16 @@ bind('btnHint', requestHint);
 bind('hintClose', hideHint);
 bind('hintShow', () => { if (hintData) { AP.start('step'); } });
 bind('btnUndo', doUndo);
-bind('btnRestart', () => { if (confirm('Restart this puzzle from the beginning?')) restartPuzzle(); });
+let confirmAction = null;
+function askConfirm(title, text, yes, action) {
+  $('confirmTitle').textContent = title; $('confirmText').textContent = text; $('confirmYes').textContent = yes;
+  confirmAction = action; showOverlay('confirm'); $('confirmYes').focus();
+}
+bind('confirmYes', () => { const a = confirmAction; confirmAction = null; showOverlay(null); if (a) a(); });
+bind('confirmNo', () => { confirmAction = null; showOverlay(null); });
+bind('btnRestart', () => askConfirm('Restart puzzle?', 'Put every wagon back where it started and reset the move count.', 'Restart', restartPuzzle));
 bind('btnNew', () => showOverlay('newgame'));
-bind('btnSolve', () => { if (AP.active) { AP.stop(); return; } if (confirm('Let the driver demonstrate the optimal solution from here? (This run will not count for stars.)')) { AP.start('solve'); GAME.timeScale = 2; } });
+bind('btnSolve', () => { if (AP.active) { AP.stop(); return; } askConfirm('Watch a demonstration?', 'The driver will finish the puzzle the optimal way from where you are now. This run won’t count for stars.', 'Start demo', () => { AP.start('solve'); GAME.timeScale = 2; }); });
 bind('btnFast', () => { GAME.timeScale = GAME.timeScale >= 4 ? 1 : GAME.timeScale * 2; $('btnFast').textContent = `⏩ ${GAME.timeScale}×`; });
 bind('btnStopAP', () => { AP.stop(); toast('Autopilot stopped'); });
 bind('btnCam', cycleCam);

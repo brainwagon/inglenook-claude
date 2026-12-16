@@ -406,6 +406,15 @@ input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--brass); }
   </div>
 </div>
 
+<!-- In-page confirmation (browser confirm() is blocked in sandboxed frames) -->
+<div class="overlay hidden" id="ov-confirm">
+  <div class="card" style="width:min(440px,92vw);text-align:center">
+    <h2 id="confirmTitle"></h2>
+    <p id="confirmText" style="opacity:.85"></p>
+    <div class="row" style="justify-content:center"><button class="btn" id="confirmYes"></button><button class="btn ghost" id="confirmNo">Cancel</button></div>
+  </div>
+</div>
+
 <!-- Loading puzzle -->
 <div class="overlay hidden" id="ov-loading"><div class="card" style="width:auto;text-align:center"><h2 style="margin:0">Marshalling wagons…</h2></div></div>
 
