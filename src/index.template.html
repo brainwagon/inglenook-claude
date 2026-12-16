@@ -1,0 +1,422 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Inglenook Sidings — a shunting puzzle</title>
+<meta name="claude:search" content="A 3D model-railway shunting puzzle based on the classic Inglenook Sidings: drive a little green tank engine, couple and uncouple wagons and set the points to make up a train in the right order in as few moves as possible. A detailed goods yard with a warehouse, coal staithes, oil depot and trees, with day, golden hour and night lighting. Includes hints, undo, an autopilot demo, a daily puzzle and four difficulty levels.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;800&family=Source+Sans+3:wght@400;600;700&display=swap" rel="stylesheet">
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+<style>
+:root {
+  --green: #1c3a2b; --green2: #24493a; --brass: #d3a74c; --brass2: #f1d58c; --cream: #f3ecda; --ink: #1a1a16;
+  --red: #b3241c; --sky: #7fe0ff; --panel: rgba(20, 38, 30, 0.86); --panel-b: rgba(211, 167, 76, 0.55);
+  --serif: 'Playfair Display', Georgia, 'Times New Roman', serif; --sans: 'Source Sans 3', 'Segoe UI', system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; overflow: hidden; font-family: var(--sans); color: var(--cream); user-select: none; -webkit-user-select: none; }
+body { background: radial-gradient(ellipse at 50% 35%, #4b5a5e 0%, #232a2c 55%, #111414 100%); }
+body[data-tod="golden"] { background: radial-gradient(ellipse at 50% 35%, #7a5a44 0%, #33231c 55%, #140d0a 100%); }
+body[data-tod="night"] { background: radial-gradient(ellipse at 50% 35%, #1c2438 0%, #0b0e18 60%, #05060a 100%); }
+#stage { position: fixed; inset: 0; }
+#stage canvas { display: block; }
+button { font-family: inherit; cursor: pointer; }
+.hidden { display: none !important; }
+
+/* loader */
+#loader { position: fixed; inset: 0; display: grid; place-items: center; background: #111414; z-index: 100; transition: opacity .8s; }
+#loader.done { opacity: 0; pointer-events: none; }
+#loader .spin { width: 60px; height: 60px; border: 4px solid rgba(211,167,76,.25); border-top-color: var(--brass); border-radius: 50%; animation: spin 1s linear infinite; }
+#loader p { font-family: var(--serif); color: var(--brass2); letter-spacing: 3px; margin-top: 18px; text-align: center; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* panels */
+.panel { background: var(--panel); border: 1px solid var(--panel-b); border-radius: 12px; box-shadow: 0 10px 30px rgba(0,0,0,.35), inset 0 1px 0 rgba(255,255,255,.06); backdrop-filter: blur(6px); }
+#hud { position: fixed; inset: 0; pointer-events: none; opacity: 0; transition: opacity .5s; }
+body.playing #hud { opacity: 1; }
+#hud > * { pointer-events: auto; }
+
+#topLeft { position: absolute; left: 16px; top: 16px; padding: 12px 16px 12px; min-width: 260px; }
+.brand { font-family: var(--serif); font-weight: 800; font-size: 22px; color: var(--brass2); letter-spacing: 1.5px; text-shadow: 0 2px 0 rgba(0,0,0,.4); }
+#puzzleName { font-size: 13px; opacity: .85; margin-top: 2px; }
+#puzzleCode { font-family: ui-monospace, monospace; font-size: 11px; opacity: .55; cursor: pointer; }
+.stats { display: flex; gap: 14px; margin-top: 10px; }
+.stats div { display: flex; flex-direction: column; align-items: center; min-width: 46px; }
+.stats span { font-size: 10px; text-transform: uppercase; letter-spacing: 1.5px; opacity: .7; }
+.stats b { font-family: var(--serif); font-size: 26px; color: var(--cream); line-height: 1.05; }
+.stats div.over b { color: #ffb08a; }
+
+#topRight { position: absolute; right: 16px; top: 16px; display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; max-width: 60vw; }
+.tb { background: var(--panel); border: 1px solid var(--panel-b); color: var(--cream); border-radius: 10px; padding: 8px 12px; font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 6px; transition: transform .1s, background .2s; box-shadow: 0 6px 18px rgba(0,0,0,.3); }
+.tb:hover:not(:disabled) { background: rgba(40, 70, 55, .95); transform: translateY(-1px); }
+.tb:disabled { opacity: .45; cursor: default; }
+.tb .ic { font-size: 16px; }
+.tb .tx { display: none; }
+@media (min-width: 1900px) { .tb .tx { display: inline; } }
+.tb { min-width: 40px; justify-content: center; }
+.tb.off { opacity: .6; }
+
+#toast { position: absolute; left: 50%; bottom: 196px; transform: translate(-50%, 30px); opacity: 0; padding: 10px 18px; border-radius: 10px; background: rgba(15,25,20,.92); border: 1px solid var(--panel-b); font-weight: 600; transition: all .3s; pointer-events: none; max-width: 70vw; text-align: center; }
+#toast.show { opacity: 1; transform: translate(-50%, 0); }
+#toast.warn { border-color: #e2694d; background: rgba(60,20,14,.92); }
+
+#hintBox { position: absolute; left: 16px; top: 170px; width: 340px; padding: 14px 16px; border-color: rgba(127,224,255,.6); }
+#hintBox h3 { margin: 0 0 6px; font-family: var(--serif); color: var(--sky); font-size: 18px; }
+#hintBox ol { margin: 4px 0 8px 18px; padding: 0; line-height: 1.45; font-size: 14px; }
+#hintBox b { color: var(--brass2); }
+#hintLeft { font-size: 12px; opacity: .7; margin-bottom: 10px; }
+.row { display: flex; gap: 8px; }
+.btn { background: linear-gradient(#e7c26a, #b98b2e); color: #20170a; border: 0; border-radius: 8px; padding: 8px 14px; font-weight: 700; font-size: 14px; box-shadow: 0 3px 0 #6e4f14, 0 6px 14px rgba(0,0,0,.3); }
+.btn:hover:not(:disabled) { filter: brightness(1.08); }
+.btn:active { transform: translateY(2px); box-shadow: 0 1px 0 #6e4f14; }
+.btn.ghost { background: rgba(255,255,255,.08); color: var(--cream); box-shadow: none; border: 1px solid rgba(255,255,255,.2); }
+.btn:disabled { opacity: .45; cursor: default; }
+
+/* target card */
+#targetCard { position: absolute; left: 50%; top: 14px; transform: translateX(-50%); padding: 8px 14px 8px; }
+.ctitle { font-size: 11px; text-transform: uppercase; letter-spacing: 2px; color: var(--brass2); margin-bottom: 6px; display: flex; justify-content: space-between; gap: 12px; }
+.ctitle em { font-style: normal; opacity: .6; letter-spacing: 1px; text-transform: none; }
+#targetRow { display: flex; align-items: flex-end; gap: 2px; }
+.slot { position: relative; display: flex; flex-direction: column; align-items: center; padding: 4px 2px 0; border-radius: 8px; transition: background .3s; }
+.slot .thumb { width: 84px; height: 42px; object-fit: contain; filter: drop-shadow(0 3px 4px rgba(0,0,0,.4)); }
+.slot.loco .thumb { width: 104px; height: 52px; opacity: .85; }
+.slot .num { position: absolute; top: -4px; left: 4px; width: 20px; height: 20px; border-radius: 50%; background: linear-gradient(#ffe7a3, #d19a2a); color: #2a1a04; font-weight: 800; font-size: 12px; display: grid; place-items: center; font-family: var(--serif); }
+.slot .tick { position: absolute; top: -4px; right: 4px; width: 20px; height: 20px; border-radius: 50%; background: #3fae5f; color: white; font-size: 12px; display: grid; place-items: center; transform: scale(0); transition: transform .25s cubic-bezier(.5,1.8,.5,1); }
+.slot.ok { background: rgba(63,174,95,.18); }
+.slot.ok .tick { transform: scale(1); }
+.slot .nm { font-size: 10px; opacity: .7; white-space: nowrap; }
+
+/* minimap */
+#mapCard { position: absolute; left: 16px; bottom: 16px; padding: 8px 10px 6px; }
+#minimap { width: 380px; height: 125px; display: block; }
+#toast.tip { border-color: rgba(127,224,255,.8); background: rgba(14,40,52,.94); }
+@media (max-width: 1500px) { #minimap { width: 300px; height: 99px; } }
+/* consist */
+#consist { position: absolute; right: 16px; bottom: 16px; padding: 10px 14px 12px; max-width: 46vw; }
+#consistRow { display: flex; align-items: center; gap: 2px; min-height: 52px; }
+.cv .thumb { width: 74px; height: 38px; object-fit: contain; filter: drop-shadow(0 2px 3px rgba(0,0,0,.45)); }
+.cv .thumb.loco { width: 86px; height: 44px; }
+.cut { width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--panel-b); background: rgba(0,0,0,.35); color: var(--brass2); font-size: 13px; padding: 0; flex: none; transition: all .15s; }
+.cut:hover:not(:disabled) { background: var(--red); color: white; transform: scale(1.15); }
+.cut:disabled { opacity: .3; }
+.empty { font-size: 12px; opacity: .6; margin-left: 8px; font-style: italic; }
+
+/* driving console */
+#console { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); padding: 10px 14px; display: flex; align-items: center; gap: 12px; }
+.drive { width: 54px; height: 54px; border-radius: 50%; border: 2px solid var(--brass); background: radial-gradient(circle at 40% 35%, #3a6a50, #183326); color: var(--brass2); font-size: 22px; box-shadow: 0 4px 0 #0c1a13, 0 8px 18px rgba(0,0,0,.35); }
+.drive.down, .drive:active { transform: translateY(3px); box-shadow: 0 1px 0 #0c1a13; background: radial-gradient(circle at 40% 35%, #4b8a66, #1f4231); }
+#btnStop { width: 46px; height: 46px; border-radius: 50%; border: 2px solid #f0b0a0; background: radial-gradient(circle at 40% 35%, #d2483a, #7a1610); color: #fff; font-weight: 800; font-size: 11px; letter-spacing: 1px; box-shadow: 0 4px 0 #3a0a06; }
+.gauge { position: relative; width: 150px; display: flex; flex-direction: column; align-items: center; }
+.dial { position: relative; width: 120px; height: 62px; overflow: hidden; }
+.dial::before { content: ''; position: absolute; left: 0; top: 0; width: 120px; height: 120px; border-radius: 50%; background: radial-gradient(circle, #f6efdc 0 56%, #c9a14a 57% 60%, #2a2a26 61%); box-shadow: inset 0 0 0 3px #8a6420; }
+.dial .ticks { position: absolute; inset: 0; }
+#needle { position: absolute; left: 59px; top: 14px; width: 2px; height: 46px; background: var(--red); transform-origin: 50% 46px; transition: transform .1s; border-radius: 2px; }
+.dial .hub { position: absolute; left: 54px; top: 54px; width: 12px; height: 12px; border-radius: 50%; background: #222; }
+.dial .lbl { position: absolute; top: 30px; font-size: 9px; color: #333; font-weight: 700; }
+#speedo { font-family: var(--serif); font-size: 20px; margin-top: -2px; }
+#speedo small { font-family: var(--sans); font-size: 11px; opacity: .7; }
+#throttle { width: 150px; accent-color: var(--brass); margin-top: 2px; }
+.thrlbl { display: flex; justify-content: space-between; width: 150px; font-size: 9px; letter-spacing: 1px; text-transform: uppercase; opacity: .6; }
+#clearance { font-size: 11px; opacity: .8; margin-top: 3px; white-space: nowrap; }
+#clearance.near { color: #ffd36b; opacity: 1; }
+.points { display: flex; gap: 8px; margin-left: 6px; }
+.pt { width: 92px; padding: 6px 6px 7px; border-radius: 10px; border: 2px solid #9fc1d8; background: linear-gradient(#24425e, #172b3e); color: #f3efe3; font-family: var(--serif); font-size: 22px; font-weight: 800; display: flex; flex-direction: column; align-items: center; line-height: 1; position: relative; box-shadow: 0 4px 0 #0b1622; transition: all .15s; }
+.pt small { font-family: var(--sans); font-size: 11px; font-weight: 600; margin-top: 4px; opacity: .85; }
+.pt.div { background: linear-gradient(#5a3d1e, #3a2612); border-color: var(--brass); }
+.pt.locked::after { content: '🔒'; position: absolute; top: -8px; right: -6px; font-size: 14px; }
+.pt.dim { opacity: .55; }
+.pt:active { transform: translateY(3px); box-shadow: 0 1px 0 #0b1622; }
+.pt kbd, .keyhint { font-family: var(--sans); font-size: 9px; opacity: .55; }
+
+#tooltip { position: fixed; padding: 6px 10px; background: rgba(10,15,12,.92); border: 1px solid var(--panel-b); border-radius: 8px; font-size: 13px; pointer-events: none; opacity: 0; transition: opacity .15s; white-space: nowrap; z-index: 20; }
+#tooltip.show { opacity: 1; }
+
+#apBanner { position: absolute; left: 50%; top: 128px; transform: translateX(-50%); padding: 8px 12px; display: none; align-items: center; gap: 10px; border-color: rgba(127,224,255,.7); }
+body.autopilot #apBanner { display: flex; }
+#apBanner .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--sky); animation: pulse 1s infinite; }
+@keyframes pulse { 50% { opacity: .2; } }
+#viewBar { position: absolute; right: 16px; top: 66px; display: flex; gap: 6px; align-items: center; font-size: 12px; }
+#viewBar .tb { padding: 5px 9px; font-size: 12px; }
+#camLabel { opacity: .9; margin-right: 4px; text-shadow: 0 1px 3px #000; font-weight: 600; }
+
+/* overlays */
+.overlay { position: fixed; inset: 0; display: grid; place-items: center; z-index: 30; background: radial-gradient(ellipse at center, rgba(0,0,0,.15), rgba(0,0,0,.55)); animation: fade .35s; }
+@keyframes fade { from { opacity: 0; } }
+.card { width: min(720px, 92vw); max-height: 88vh; overflow: auto; padding: 28px 34px; background: linear-gradient(180deg, rgba(28,58,43,.97), rgba(18,36,28,.97)); border: 2px solid var(--brass); border-radius: 16px; box-shadow: 0 30px 80px rgba(0,0,0,.6), inset 0 0 0 6px rgba(0,0,0,.25), inset 0 0 0 7px rgba(211,167,76,.35); }
+.card h2 { font-family: var(--serif); color: var(--brass2); margin: 0 0 12px; font-size: 30px; letter-spacing: 1px; }
+.card h3 { font-family: var(--serif); color: var(--brass2); margin: 18px 0 6px; font-size: 18px; }
+.card p, .card li { line-height: 1.55; font-size: 15px; }
+.card kbd { background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.25); border-bottom-width: 2px; border-radius: 5px; padding: 1px 6px; font-family: var(--sans); font-size: 12px; }
+
+#ov-title { place-items: center start; background: linear-gradient(90deg, rgba(5,10,8,.75) 0%, rgba(5,10,8,.35) 45%, rgba(0,0,0,0) 70%); }
+.titlecard { margin-left: 7vw; width: min(520px, 88vw); }
+.titlecard .eyebrow { font-size: 13px; letter-spacing: 6px; text-transform: uppercase; color: var(--brass2); opacity: .85; }
+.titlecard h1 { font-family: var(--serif); font-weight: 800; font-size: clamp(44px, 6.4vw, 86px); line-height: .95; margin: 8px 0 10px; color: var(--cream); text-shadow: 0 4px 0 rgba(0,0,0,.35), 0 0 40px rgba(0,0,0,.4); }
+.titlecard h1 span { color: var(--brass); display: block; }
+.titlecard .lede { font-size: 17px; line-height: 1.5; opacity: .9; max-width: 460px; text-shadow: 0 1px 4px rgba(0,0,0,.6); }
+.menu { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 22px; max-width: 440px; }
+.menu .btn { padding: 12px 14px; font-size: 16px; text-align: left; display: flex; flex-direction: column; }
+.menu .btn small { font-weight: 600; font-size: 11px; opacity: .7; }
+.menu .wide { grid-column: span 2; }
+#solverStatus { margin-top: 16px; font-size: 12px; opacity: .65; }
+.tstats { margin-top: 6px; font-size: 12px; opacity: .65; }
+.diffgrid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin: 12px 0 18px; }
+.diffgrid .btn { padding: 14px; text-align: left; display: flex; flex-direction: column; font-size: 17px; }
+.diffgrid .btn small { font-size: 12px; font-weight: 600; opacity: .75; }
+input[type=text] { background: rgba(0,0,0,.35); border: 1px solid var(--panel-b); color: var(--cream); padding: 9px 12px; border-radius: 8px; font-family: ui-monospace, monospace; font-size: 14px; flex: 1; }
+.setrow { display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid rgba(255,255,255,.08); gap: 20px; }
+.setrow label { font-weight: 600; }
+.setrow .sub { font-size: 12px; opacity: .6; font-weight: 400; display: block; }
+select { background: rgba(0,0,0,.35); color: var(--cream); border: 1px solid var(--panel-b); padding: 6px 10px; border-radius: 8px; font-family: inherit; }
+input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--brass); }
+.todrow { display: flex; gap: 8px; }
+
+.win { text-align: center; }
+#winStars { font-size: 64px; letter-spacing: 8px; margin: 4px 0 6px; }
+.star { color: rgba(255,255,255,.15); display: inline-block; }
+.star.on { color: #ffcf5a; text-shadow: 0 0 20px rgba(255,200,80,.6); animation: pop .5s cubic-bezier(.5,1.8,.5,1) backwards; }
+.star.on:nth-child(2) { animation-delay: .25s; } .star.on:nth-child(3) { animation-delay: .5s; }
+@keyframes pop { from { transform: scale(0) rotate(-40deg); } }
+.demoNote { font-size: 20px; color: var(--sky); letter-spacing: 1px; }
+.winstats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin: 16px 0; }
+.winstats div { background: rgba(0,0,0,.25); border-radius: 10px; padding: 10px; }
+.winstats span { display: block; font-size: 11px; text-transform: uppercase; letter-spacing: 1.5px; opacity: .65; }
+.winstats b { font-family: var(--serif); font-size: 30px; }
+#winMsg { font-family: var(--serif); font-size: 20px; color: var(--brass2); }
+#winTotals { font-size: 12px; opacity: .6; margin-top: 10px; }
+#confetti { position: fixed; inset: 0; pointer-events: none; z-index: 40; }
+.diagram { width: 100%; background: rgba(0,0,0,.25); border-radius: 12px; padding: 10px; margin: 8px 0; }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 0 28px; }
+.ctl { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 14px; align-items: center; }
+
+@media (max-width: 1350px) {
+  #targetCard { top: auto; bottom: 120px; left: 16px; transform: none; }
+  #mapCard { display: none; }
+}
+@media (max-width: 1100px) {
+  #consist { display: none; }
+  .slot .thumb { width: 64px; height: 32px; } .slot.loco .thumb { width: 70px; height: 36px; }
+  .slot .nm { display: none; }
+}
+@media (max-width: 760px) { #targetCard { bottom: 140px; } .points .pt { width: 72px; } .gauge { width: 120px; } }
+</style>
+</head>
+<body data-tod="day">
+<div id="stage"></div>
+<canvas id="confetti"></canvas>
+
+<div id="hud">
+  <div id="topLeft" class="panel">
+    <div class="brand">Inglenook Sidings</div>
+    <div id="puzzleName">—</div>
+    <div id="puzzleCode" title="Puzzle code — click to copy"></div>
+    <div class="stats">
+      <div><span>Moves</span><b id="stMoves">0</b></div>
+      <div><span>Par</span><b id="stPar">…</b></div>
+      <div><span>Time</span><b id="stTime">0:00</b></div>
+      <div><span>Rough</span><b id="stRough">0</b></div>
+    </div>
+  </div>
+  <div id="topRight">
+    <button class="tb" id="btnHint" title="Hint (H)"><span class="ic">💡</span><span class="tx">Hint</span></button>
+    <button class="tb" id="btnUndo" title="Undo last move (Z)"><span class="ic">↶</span><span class="tx">Undo</span></button>
+    <button class="tb" id="btnRestart" title="Restart (Shift+R)"><span class="ic">⟲</span><span class="tx">Restart</span></button>
+    <button class="tb" id="btnSolve" title="Watch the optimal solution"><span class="ic">▶</span><span class="tx">Demo</span></button>
+    <button class="tb" id="btnNew" title="New puzzle"><span class="ic">✚</span><span class="tx">New</span></button>
+    <button class="tb" id="btnSettings" title="Settings"><span class="ic">⚙</span></button>
+    <button class="tb" id="btnHelp" title="How to play"><span class="ic">?</span></button>
+    <button class="tb" id="btnMute" title="Sound">🔊</button>
+    <button class="tb" id="btnTitle" title="Main menu"><span class="ic">☰</span></button>
+  </div>
+  <div id="viewBar">
+    <span id="camLabel">Free camera</span>
+    <button class="tb" id="btnCam" title="Cycle camera (C)">🎥 Camera</button>
+    <button class="tb" data-view="overview">Overview</button>
+    <button class="tb" data-view="low">Low</button>
+    <button class="tb" data-view="yard">Yard</button>
+  </div>
+  <div id="toast"></div>
+  <div id="apBanner" class="panel"><span class="dot"></span><b>Autopilot driving</b><button class="btn ghost" id="btnFast">⏩ 2×</button><button class="btn" id="btnStopAP">Take over</button></div>
+  <div id="hintBox" class="panel hidden">
+    <h3>💡 Next move</h3>
+    <ol id="hintSteps"></ol>
+    <div id="hintLeft"></div>
+    <div class="row"><button class="btn" id="hintShow">Show me</button><button class="btn ghost" id="hintClose">Got it</button></div>
+  </div>
+  <div id="targetCard" class="panel">
+    <div class="ctitle">Make up this train in Siding 1 <em>loco end first</em></div>
+    <div id="targetRow"></div>
+  </div>
+  <div id="console" class="panel">
+    <button class="drive" id="btnRev" title="Hold to drive toward the headshunt (← / A)">◀</button>
+    <div class="gauge">
+      <div class="dial"><div id="needle"></div><div class="hub"></div></div>
+      <div id="speedo">0.0<small> mph</small></div>
+      <input type="range" id="throttle" min="-100" max="100" value="0" title="Regulator (double-click to centre)">
+      <div class="thrlbl"><span>◀ headshunt</span><span>sidings ▶</span></div>
+      <div id="clearance"></div>
+    </div>
+    <button class="drive" id="btnFwd" title="Hold to drive toward the sidings (→ / D)">▶</button>
+    <button id="btnStop" title="Stop (Space)">STOP</button>
+    <div class="points">
+      <button class="pt" id="ptA" title="Switch point A (1 / Q)">A<small id="ptAlbl">to Siding 1</small></button>
+      <button class="pt" id="ptB" title="Switch point B (2 / E)">B<small id="ptBlbl">to Siding 2</small></button>
+    </div>
+  </div>
+  <div id="mapCard" class="panel"><div class="ctitle">Track diagram <em>live</em></div><canvas id="minimap" width="760" height="250"></canvas></div>
+  <div id="consist" class="panel">
+    <div class="ctitle">Your train <em>✂ = uncouple</em></div>
+    <div id="consistRow"></div>
+  </div>
+</div>
+<div id="tooltip"></div>
+
+<!-- Title -->
+<div class="overlay" id="ov-title">
+  <div class="titlecard">
+    <div class="eyebrow">Nook Valley Railway · Goods Yard</div>
+    <h1>Inglenook <span>Sidings</span></h1>
+    <div class="lede">The classic shunting puzzle. Eight wagons, three sidings, one little tank engine — and a headshunt that only holds three. Make up the train in as few moves as the yard foreman.</div>
+    <div class="menu">
+      <button class="btn wide" id="btnContinue">Continue last puzzle<small>pick up where you left off</small></button>
+      <button class="btn" data-diff="easy" data-needs-solver>Easy<small>gentle warm-up</small></button>
+      <button class="btn" data-diff="medium" data-needs-solver>Medium<small>a proper shunt</small></button>
+      <button class="btn" data-diff="hard" data-needs-solver>Hard<small>for seasoned drivers</small></button>
+      <button class="btn" data-diff="expert" data-needs-solver>Expert<small>near the worst case</small></button>
+      <button class="btn ghost" id="btnDaily" data-needs-solver>📅 Daily puzzle<small>same for everyone today</small></button>
+      <button class="btn ghost" id="btnHowTo">How to play<small>rules &amp; controls</small></button>
+    </div>
+    <div id="solverStatus">Mapping every possible yard state…</div>
+    <div class="tstats" id="titleStats"></div>
+  </div>
+</div>
+
+<!-- New game -->
+<div class="overlay hidden" id="ov-newgame">
+  <div class="card">
+    <h2>New puzzle</h2>
+    <div class="diffgrid">
+      <button class="btn" data-diff="easy">Easy<small>par ≤ 15 moves</small></button>
+      <button class="btn" data-diff="medium">Medium<small>par 17 – 21 moves</small></button>
+      <button class="btn" data-diff="hard">Hard<small>par 23 – 27 moves</small></button>
+      <button class="btn" data-diff="expert">Expert<small>par 29+ moves</small></button>
+    </div>
+    <div class="row" style="margin-bottom:14px"><button class="btn ghost" id="btnDaily2" onclick="document.getElementById('btnDaily').click()">📅 Today's daily puzzle</button><button class="btn ghost" id="btnCopyCode">Copy current puzzle code</button></div>
+    <h3>Play a puzzle code</h3>
+    <div class="row"><input type="text" id="codeInput" placeholder="e.g. abc.de.fgh:hgfed"><button class="btn" id="btnLoadCode">Load</button></div>
+    <p style="font-size:12px;opacity:.6">Codes list each siding from the points end (letters a–h are the eight wagons), then the five wagons wanted, loco end first.</p>
+    <div class="row" style="justify-content:flex-end"><button class="btn ghost" id="ngClose">Close</button></div>
+  </div>
+</div>
+
+<!-- Help -->
+<div class="overlay hidden" id="ov-help">
+  <div class="card">
+    <h2>How to play</h2>
+    <svg class="diagram" viewBox="0 0 640 150">
+      <defs><marker id="ar" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#d3a74c"/></marker></defs>
+      <g stroke="#e8dfc8" stroke-width="4" fill="none" stroke-linecap="round">
+        <path d="M20 120 H250"/><path d="M250 120 H600"/>
+        <path d="M250 120 C 285 120, 300 105, 320 96 C 345 84, 360 70, 400 70 H540"/>
+        <path d="M300 102 C 330 80, 350 30, 410 25 H520"/>
+      </g>
+      <g fill="#b3241c"><rect x="14" y="108" width="6" height="24"/><rect x="600" y="108" width="6" height="24"/><rect x="540" y="58" width="6" height="24"/><rect x="520" y="13" width="6" height="24"/></g>
+      <g font-family="Georgia" fill="#f1d58c" font-size="14" font-weight="bold">
+        <text x="70" y="145">HEADSHUNT · loco + 3</text>
+        <text x="420" y="145">SIDING 1 · 5 wagons</text>
+        <text x="430" y="62">SIDING 2 · 3</text>
+        <text x="420" y="17">SIDING 3 · 3</text>
+      </g>
+      <g font-family="Georgia" font-size="16" font-weight="bold"><circle cx="250" cy="120" r="11" fill="#24425e"/><text x="244" y="126" fill="#fff">A</text><circle cx="300" cy="102" r="11" fill="#24425e"/><text x="294" y="108" fill="#fff">B</text></g>
+      <g transform="translate(60,108)"><rect width="46" height="22" rx="3" fill="#1d4a2b" stroke="#d3a74c"/><rect x="48" width="34" height="22" rx="2" fill="#8a3324"/><rect x="84" width="34" height="22" rx="2" fill="#7a8188"/></g>
+    </svg>
+    <div class="cols">
+      <div>
+        <h3>The goal</h3>
+        <p>Assemble the <b>five wagons shown in the target card</b>, in that exact order, in <b>Siding 1</b>. Wagon <b>1</b> sits nearest the points (the loco end), wagon 5 against the buffer stops. The three spare wagons can end up anywhere else.</p>
+        <h3>The catch</h3>
+        <p>The headshunt only holds the loco and <b>three wagons</b> clear of point A. Siding 1 holds five, Sidings 2 and 3 hold three each. Wagons left too close to a point will be <b>foul</b> — the yard will stop you sideswiping them.</p>
+        <h3>Scoring</h3>
+        <p>Every change of direction counts as a <b>move</b>. <b>Par</b> is the proven optimum — computed by searching every one of the yard's 356,160 states. Match par for three stars. Bump hard into wagons or buffers and it counts as a <b>rough shunt</b>.</p>
+      </div>
+      <div>
+        <h3>Controls</h3>
+        <div class="ctl">
+          <span><kbd>←</kbd><kbd>→</kbd> / <kbd>A</kbd><kbd>D</kbd></span><span>Hold to drive (relative to the screen). <kbd>Shift</kbd> to creep.</span>
+          <span>◀ ▶ buttons</span><span>Hold to drive; or set the regulator slider.</span>
+          <span><kbd>Space</kbd></span><span>Stop</span>
+          <span><kbd>1</kbd> <kbd>2</kbd></span><span>Switch point A / B — or click the levers</span>
+          <span>Click a coupling</span><span>Uncouple there (✂ in “Your train” too)</span>
+          <span><kbd>H</kbd></span><span>Hint — from the optimal solver</span>
+          <span><kbd>Z</kbd></span><span>Undo a move</span>
+          <span><kbd>C</kbd></span><span>Cycle camera: free / follow / cab</span>
+          <span><kbd>W</kbd></span><span>Whistle</span>
+          <span>Mouse</span><span>Drag to orbit, right-drag to pan, wheel to zoom</span>
+        </div>
+        <h3>Shunting tips</h3>
+        <p>Couplings are automatic: drive gently into a wagon and it couples. To leave wagons behind, stop with them where you want them, uncouple, then draw away. Points can only be switched when nothing is standing on them.</p>
+      </div>
+    </div>
+    <div class="row" style="justify-content:flex-end;margin-top:12px"><button class="btn" id="helpClose">Let's shunt!</button></div>
+  </div>
+</div>
+
+<!-- Settings -->
+<div class="overlay hidden" id="ov-settings">
+  <div class="card" style="width:min(560px,92vw)">
+    <h2>Settings</h2>
+    <div class="setrow"><label>Time of day</label><div class="todrow"><select id="setTod"><option value="day">Summer afternoon</option><option value="golden">Golden hour</option><option value="night">Night shift</option></select></div></div>
+    <div class="setrow"><label>Assisted driving<span class="sub">The driver eases off automatically before couplings and buffers</span></label><input type="checkbox" id="setAssist"></div>
+    <div class="setrow"><label>Wagon position badges<span class="sub">Gold numbers over the wagons you need (N)</span></label><input type="checkbox" id="setBadges"></div>
+    <div class="setrow"><label>Shadows</label><input type="checkbox" id="setShadows"></div>
+    <div class="setrow"><label>Volume</label><input type="range" id="setVol" min="0" max="100"></div>
+    <div class="row" style="justify-content:flex-end;margin-top:16px"><button class="btn" id="settingsClose">Done</button></div>
+  </div>
+</div>
+
+<!-- Win -->
+<div class="overlay hidden" id="ov-win">
+  <div class="card win" style="width:min(560px,92vw)">
+    <h2>Train made up!</h2>
+    <div id="winStars"></div>
+    <div id="winMsg"></div>
+    <div class="winstats">
+      <div><span>Moves</span><b id="winMoves">0</b></div>
+      <div><span>Par</span><b id="winPar">0</b></div>
+      <div><span>Time</span><b id="winTime">0:00</b></div>
+      <div><span>Rough</span><b id="winRough">0</b></div>
+    </div>
+    <div class="row" style="justify-content:center"><button class="btn" id="winNext">Next puzzle</button><button class="btn ghost" id="winReplay">Try again</button><button class="btn ghost" id="winClose">Admire the yard</button></div>
+    <div id="winTotals"></div>
+  </div>
+</div>
+
+<!-- Pause -->
+<div class="overlay hidden" id="ov-pause">
+  <div class="card" style="width:min(420px,92vw);text-align:center">
+    <h2>Paused</h2>
+    <div class="row" style="justify-content:center"><button class="btn" id="pauseResume">Resume</button><button class="btn ghost" id="pauseMenu">Main menu</button></div>
+  </div>
+</div>
+
+<!-- Loading puzzle -->
+<div class="overlay hidden" id="ov-loading"><div class="card" style="width:auto;text-align:center"><h2 style="margin:0">Marshalling wagons…</h2></div></div>
+
+<div id="loader"><div><div class="spin" style="margin:auto"></div><p>INGLENOOK SIDINGS<br><small style="letter-spacing:1px;opacity:.6">building the yard…</small></p></div></div>
+
+<script>
+// fallback if modules / WebGL fail
+window.addEventListener('error', e => { const l = document.getElementById('loader'); if (l && !l.classList.contains('done')) l.querySelector('p').innerHTML = 'Something went wrong starting the game.<br><small>' + (e.message || '') + '</small>'; });
+</script>
+<script type="module">
+/*__GAME_JS__*/
+</script>
+</body>
+</html>
